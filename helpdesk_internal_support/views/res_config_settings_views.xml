@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.helpdesk_internal_support</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base_setup.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@id='contacts_settings']" position="after">
+                <div id="helpdesk_internal_support">
+                    <block title="Internal Support" name="internal_support_setting_container">
+                        <setting id="internal_support_team_setting"
+                                 string="Support button team"
+                                 help="Helpdesk team that receives tickets sent with the support icon in the top bar. Users do not need Helpdesk access to send them.">
+                            <field name="internal_support_team_id" options="{'no_create': True}"/>
+                        </setting>
+                    </block>
+                </div>
+            </xpath>
+        </field>
+    </record>
+</odoo>

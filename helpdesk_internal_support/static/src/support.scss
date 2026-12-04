@@ -1,0 +1,58 @@
+.o_hisupport_systray {
+    .btn {
+        color: inherit;
+    }
+    .o_hisupport_badge {
+        position: absolute;
+        top: -0.55rem;
+        right: -0.7rem;
+        font-size: 0.6rem;
+        padding: 0.2em 0.45em;
+    }
+}
+
+.o_hisupport_dialog {
+    .o_hisupport_where {
+        background-color: $o-gray-100;
+    }
+    .o_hisupport_drop {
+        border: 2px dashed $o-gray-300;
+    }
+    .o_hisupport_dragging .o_hisupport_drop {
+        border-color: $o-action;
+        background-color: rgba($o-action, 0.06);
+    }
+    .o_hisupport_file {
+        width: 120px;
+        overflow: hidden;
+        img,
+        .o_hisupport_file_icon {
+            display: block;
+            width: 120px;
+            height: 80px;
+            object-fit: cover;
+        }
+    }
+    .o_hisupport_details {
+        max-height: 260px;
+        overflow-y: auto;
+    }
+}
+
+// Hide the pop-up while the screen is captured so it is not in the picture.
+body.o_hisupport_capturing .o_dialog:has(.o_hisupport_dialog) {
+    visibility: hidden;
+}
+
+.o_hisupport_dialog .o_hisupport_types {
+    .o_hisupport_type {
+        white-space: normal;
+        line-height: 1.25;
+    }
+    .btn-outline-secondary .o_hisupport_type_hint {
+        color: $o-gray-600;
+    }
+    .btn-outline-secondary:hover .o_hisupport_type_hint {
+        color: inherit;
+    }
+}

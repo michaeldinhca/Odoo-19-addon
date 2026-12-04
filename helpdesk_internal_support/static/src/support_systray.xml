@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="helpdesk_internal_support.Systray">
+        <div class="o_hisupport_systray o_nav_entry">
+            <button type="button" class="btn btn-link border-0 p-0 position-relative"
+                    t-att-title="title" aria-label="Contact Support"
+                    t-on-click="onClick" t-on-auxclick="onAuxClick">
+                <i class="fa fa-lg fa-life-ring" aria-hidden="true"/>
+                <span t-if="log.errors.length" class="o_hisupport_badge badge rounded-pill text-bg-danger">!</span>
+            </button>
+        </div>
+    </t>
+
+</templates>

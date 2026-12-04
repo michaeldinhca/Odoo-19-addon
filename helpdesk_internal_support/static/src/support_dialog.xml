@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="helpdesk_internal_support.Dialog">
+        <Dialog title.translate="Contact Support" size="'lg'" contentClass="'o_hisupport_dialog'">
+            <div class="o_hisupport_body"
+                 t-att-class="{'o_hisupport_dragging': state.dragging}"
+                 t-on-dragover="onDragOver"
+                 t-on-dragleave="onDragLeave"
+                 t-on-drop="onDrop">
+
+                <div t-if="state.error" class="alert alert-danger" role="alert" t-esc="state.error"/>
+                <div t-if="!state.loading and !state.teamName and !state.error" class="alert alert-warning" role="alert">
+                    No support team is set up yet. Ask your administrator to choose one in
+                    Settings &gt; General Settings &gt; Internal Support.
+                </div>
+
+                <!-- Where the user is, pre-filled -->
+                <div class="o_hisupport_where d-flex align-items-start gap-2 border rounded p-2 mb-3">
+                    <i class="fa fa-map-marker fa-lg mt-1 text-primary" aria-hidden="true"/>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="text-truncate">
+                            <strong t-esc="whereLabel"/>
+                            <span t-if="whereModel" class="text-muted"> · <t t-esc="whereModel"/></span>
+                        </div>
+                        <div t-if="state.record.values and state.record.values.length" class="small text-muted">
+                            <t t-foreach="state.record.values.slice(0, 4)" t-as="item" t-key="item_index">
+                                <span class="me-3"><t t-esc="item[0]"/>: <t t-esc="item[1]"/></span>
+                            </t>
+                        </div>
+                    </div>
+                    <span t-if="errorCount" class="badge text-bg-danger">
+                        <t t-esc="errorCount"/> error(s) captured
+                    </span>
+                </div>
+
+                <!-- What the user needs -->
+                <div class="form-label fw-bold">What do you need?</div>
+                <div class="o_hisupport_types row g-2 mb-3" role="radiogroup" aria-label="Request type">
+                    <div t-foreach="requestTypes" t-as="rtype" t-key="rtype.key" class="col-6 col-lg-3">
+                        <button type="button" role="radio"
+                                t-att-aria-checked="state.requestType === rtype.key ? 'true' : 'false'"
+                                t-attf-class="o_hisupport_type btn w-100 h-100 text-start p-2 {{ state.requestType === rtype.key ? 'btn-primary' : 'btn-outline-secondary' }}"
+                                t-att-data-type="rtype.key"
+                                t-on-click="() => this.setRequestType(rtype.key)">
+                            <div class="fw-bold"><i t-attf-class="fa {{ rtype.icon }} me-1" aria-hidden="true"/><t t-esc="rtype.label()"/></div>
+                            <div class="small o_hisupport_type_hint" t-esc="rtype.hint()"/>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-md-9">
+                        <label class="form-label fw-bold" for="o_hisupport_subject">Subject</label>
+                        <input id="o_hisupport_subject" type="text" class="form-control"
+                               t-model="state.subject" t-on-input="onSubjectInput"/>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-bold" for="o_hisupport_priority">Priority</label>
+                        <select id="o_hisupport_priority" class="form-select" t-model="state.priority">
+                            <option value="0">Low</option>
+                            <option value="1">Normal</option>
+                            <option value="2">High</option>
+                            <option value="3">Urgent</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="mb-3 o_hisupport_cc">
+                    <div class="form-label fw-bold">
+                        CC <span class="fw-normal text-muted small">(people to keep informed, optional)</span>
+                    </div>
+                    <MultiRecordSelector resModel="'res.users'"
+                                         resIds="state.ccUserIds"
+                                         domain="ccDomain"
+                                         update.bind="updateCc"
+                                         fieldString.translate="CC"
+                                         placeholder.translate="Add colleagues..."/>
+                </div>
+
+                <label class="form-label fw-bold" for="o_hisupport_description" t-esc="currentType.descriptionLabel()"/>
+                <textarea id="o_hisupport_description" class="form-control" rows="6"
+                          t-model="state.description"
+                          t-att-placeholder="currentType.placeholder()"/>
+
+                <!-- Attachments -->
+                <div class="o_hisupport_drop rounded p-3 mt-3 text-center">
+                    <div class="text-muted mb-2">
+                        <i class="fa fa-clipboard me-1" aria-hidden="true"/>
+                        Paste a screenshot (Ctrl+V) or drop files here
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm me-2" t-on-click="openFilePicker">
+                        <i class="fa fa-paperclip me-1" aria-hidden="true"/>Attach files
+                    </button>
+                    <button t-if="canCapture" type="button" class="btn btn-secondary btn-sm"
+                            t-att-disabled="state.capturing" t-on-click="captureScreen">
+                        <i class="fa fa-camera me-1" aria-hidden="true"/>Capture screen
+                    </button>
+                    <input type="file" multiple="multiple" class="d-none" t-ref="fileInput" t-on-change="onFileInput"/>
+                </div>
+                <div t-if="state.files.length" class="d-flex flex-wrap gap-2 mt-2">
+                    <div t-foreach="state.files" t-as="file" t-key="file.id"
+                         class="o_hisupport_file border rounded position-relative">
+                        <img t-if="file.isImage" t-att-src="file.dataUrl" t-att-alt="file.name"/>
+                        <div t-else="" class="o_hisupport_file_icon d-flex align-items-center justify-content-center">
+                            <i class="fa fa-file-o fa-2x text-muted" aria-hidden="true"/>
+                        </div>
+                        <div class="small text-truncate px-1" t-att-title="file.name" t-esc="file.name"/>
+                        <button type="button" class="btn btn-sm btn-light position-absolute top-0 end-0 py-0 px-1"
+                                title="Remove" aria-label="Remove" t-on-click="() => this.removeFile(file.id)">
+                            <i class="fa fa-times" aria-hidden="true"/>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Technical details -->
+                <div class="d-flex align-items-center mt-3">
+                    <div class="form-check mb-0">
+                        <input id="o_hisupport_include" class="form-check-input" type="checkbox" t-model="state.includeContext"/>
+                        <label class="form-check-label" for="o_hisupport_include">
+                            Include technical details (page, record, recent errors, last actions, browser)
+                        </label>
+                    </div>
+                    <button type="button" class="btn btn-link btn-sm ms-auto" t-on-click="toggleDetails">
+                        <t t-if="state.showDetails">Hide details</t>
+                        <t t-else="">Show details</t>
+                    </button>
+                </div>
+                <div t-if="state.showDetails" class="o_hisupport_details border rounded p-2 mt-1 small">
+                    <div><b>Page:</b> <t t-esc="snapshot.title"/> <span class="text-muted text-break" t-esc="snapshot.url"/></div>
+                    <div t-if="snapshot.model"><b>Model:</b> <t t-esc="snapshot.model"/><t t-if="snapshot.res_id"> / id <t t-esc="snapshot.res_id"/></t><t t-if="snapshot.view_type"> (<t t-esc="snapshot.view_type"/> view)</t></div>
+                    <div t-if="snapshot.action.name"><b>Menu / action:</b> <t t-esc="snapshot.action.name"/></div>
+                    <t t-foreach="state.record.values or []" t-as="item" t-key="item_index">
+                        <div><b><t t-esc="item[0]"/>:</b> <t t-esc="item[1]"/></div>
+                    </t>
+                    <div class="mt-2"><b>Recent errors:</b> <t t-if="!snapshot.errors.length">none</t></div>
+                    <ul t-if="snapshot.errors.length" class="mb-1">
+                        <li t-foreach="snapshot.errors" t-as="err" t-key="err_index">
+                            <span class="text-muted" t-esc="err.time"/> · <b t-esc="err.name"/>: <t t-esc="err.message"/>
+                            <span t-if="err.method" class="text-muted"> (<t t-esc="err.model"/>.<t t-esc="err.method"/>)</span>
+                        </li>
+                    </ul>
+                    <div t-if="snapshot.warnings.length"><b>Warnings shown:</b></div>
+                    <ul t-if="snapshot.warnings.length" class="mb-1">
+                        <li t-foreach="snapshot.warnings" t-as="warn" t-key="warn_index">
+                            <span class="text-muted" t-esc="warn.time"/> · <t t-esc="warn.title"/> <t t-esc="warn.message"/>
+                        </li>
+                    </ul>
+                    <div t-if="snapshot.actions.length"><b>Last actions:</b></div>
+                    <ul t-if="snapshot.actions.length" class="mb-1">
+                        <li t-foreach="snapshot.actions.slice(0, 8)" t-as="act" t-key="act_index">
+                            <span class="text-muted" t-esc="act.time"/> · <t t-esc="act.model"/>.<t t-esc="act.method"/>
+                            <span t-if="act.ids" class="text-muted"> (<t t-esc="act.ids"/>)</span><span t-if="act.failed" class="text-danger"> failed</span>
+                        </li>
+                    </ul>
+                    <div t-if="snapshot.trail.length"><b>Pages visited:</b></div>
+                    <ul t-if="snapshot.trail.length" class="mb-1">
+                        <li t-foreach="snapshot.trail.slice(0, 8)" t-as="step" t-key="step_index">
+                            <span class="text-muted" t-esc="step.time"/> · <t t-esc="step.title"/>
+                        </li>
+                    </ul>
+                    <div><b>Browser:</b> <t t-esc="snapshot.client.user_agent"/> · <t t-esc="snapshot.client.viewport"/></div>
+                </div>
+            </div>
+
+            <t t-set-slot="footer">
+                <button type="button" class="btn btn-primary" t-att-disabled="state.submitting or state.loading or !state.teamName" t-on-click="submit">
+                    <i t-if="state.submitting" class="fa fa-spinner fa-spin me-1" aria-hidden="true"/>
+                    <i t-else="" class="fa fa-paper-plane me-1" aria-hidden="true"/>
+                    Send to Support
+                </button>
+                <button type="button" class="btn btn-secondary" t-on-click="openNewTab">
+                    <i class="fa fa-external-link me-1" aria-hidden="true"/>Open in new tab
+                </button>
+                <button type="button" class="btn btn-link" t-on-click="() => this.props.close()">Cancel</button>
+            </t>
+        </Dialog>
+    </t>
+
+</templates>
