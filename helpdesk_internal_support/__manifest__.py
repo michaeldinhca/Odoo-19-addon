@@ -1,6 +1,6 @@
 {
     'name': 'Helpdesk Internal Support Button',
-    'version': '19.0.1.1.0',
+    'version': '19.0.1.2.0',
     'category': 'Services/Helpdesk',
     'summary': 'Systray button that lets any internal user send a support ticket with the page, record and recent errors attached',
     'description': """
@@ -21,15 +21,17 @@ files, or capture the screen straight from the pop-up. Ctrl+click (or middle
 click) on the icon, or "Open in new tab" in the pop-up, opens the same pop-up
 in a new browser tab so the current page stays untouched.
 
-The ticket is created in the Helpdesk team chosen in Settings. Reporters do not
-need any Helpdesk access rights.
+Settings choose where requests go: a Helpdesk team (creates a ticket), a
+project (creates a task), or both (a ticket and a task, created separately,
+each with the same details and files). Reporters do not need any Helpdesk or
+Project access rights.
 
 This module depends on an Enterprise-licensed app and is therefore
 distributed under the Odoo Enterprise Edition License.
 """,
     'author': 'NGYN Solutions Inc.',
     'website': 'https://ngynsolutions.com',
-    'depends': ['base_setup', 'mail', 'helpdesk'],
+    'depends': ['base_setup', 'mail', 'helpdesk', 'project'],
     'data': [
         'views/res_config_settings_views.xml',
     ],

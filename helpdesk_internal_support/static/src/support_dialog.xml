@@ -10,8 +10,8 @@
                  t-on-drop="onDrop">
 
                 <div t-if="state.error" class="alert alert-danger" role="alert" t-esc="state.error"/>
-                <div t-if="!state.loading and !state.teamName and !state.error" class="alert alert-warning" role="alert">
-                    No support team is set up yet. Ask your administrator to choose one in
+                <div t-if="!state.loading and !state.teamName and !state.projectName and !state.error" class="alert alert-warning" role="alert">
+                    Internal support is not set up yet. Ask your administrator to choose a Helpdesk team or a project in
                     Settings &gt; General Settings &gt; Internal Support.
                 </div>
 
@@ -164,7 +164,7 @@
             </div>
 
             <t t-set-slot="footer">
-                <button type="button" class="btn btn-primary" t-att-disabled="state.submitting or state.loading or !state.teamName" t-on-click="submit">
+                <button type="button" class="btn btn-primary" t-att-disabled="state.submitting or state.loading or (!state.teamName and !state.projectName)" t-on-click="submit">
                     <i t-if="state.submitting" class="fa fa-spinner fa-spin me-1" aria-hidden="true"/>
                     <i t-else="" class="fa fa-paper-plane me-1" aria-hidden="true"/>
                     Send to Support
@@ -173,6 +173,12 @@
                     <i class="fa fa-external-link me-1" aria-hidden="true"/>Open in new tab
                 </button>
                 <button type="button" class="btn btn-link" t-on-click="() => this.props.close()">Cancel</button>
+                <span t-if="state.teamName or state.projectName" class="o_hisupport_route ms-auto small text-muted">
+                    Goes to
+                    <t t-if="state.teamName"><t t-esc="state.teamName"/></t>
+                    <t t-if="state.teamName and state.projectName"> + </t>
+                    <t t-if="state.projectName">task in <t t-esc="state.projectName"/></t>
+                </span>
             </t>
         </Dialog>
     </t>

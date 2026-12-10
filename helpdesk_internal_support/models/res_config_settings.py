@@ -8,5 +8,11 @@ class ResConfigSettings(models.TransientModel):
         'helpdesk.team',
         string='Internal Support Team',
         config_parameter='helpdesk_internal_support.team_id',
-        help="Helpdesk team that receives the tickets sent with the support button in the top bar.",
+        help="When set, every request sent with the support button in the top bar creates a ticket in this team.",
+    )
+    internal_support_project_id = fields.Many2one(
+        'project.project',
+        string='Internal Support Project',
+        config_parameter='helpdesk_internal_support.project_id',
+        help="When set, every request creates a task in this project (separate from any ticket).",
     )

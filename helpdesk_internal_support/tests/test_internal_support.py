@@ -115,7 +115,7 @@ class TestInternalSupport(TransactionCase):
         self.assertTrue(data['record'].get('no_access'))
         self.assertFalse(data['record']['display_name'])
 
-    def test_no_team_configured(self):
+    def test_nothing_configured(self):
         self.env['ir.config_parameter'].sudo().set_param('helpdesk_internal_support.team_id', False)
         with self.assertRaises(UserError):
             self.Support.submit(self._payload())
@@ -169,3 +169,58 @@ class TestInternalSupport(TransactionCase):
             self.Support.submit(self._payload(cc_user_ids=['x']))
         with self.assertRaises(UserError):
             self.Support.submit(self._payload(cc_user_ids=list(range(1, 30))))
+
+    def test_no_project_means_ticket_only(self):
+        result = self.Support.submit(self._payload())
+        self.assertFalse(result['task_id'])
+        self.assertFalse(self.Support.prepare()['project_name'])
+
+    def test_team_and_project_create_separate_records(self):
+        project = self.env['project.project'].create({'name': 'Internal Requests'})
+        self.env['ir.config_parameter'].sudo().set_param('helpdesk_internal_support.project_id', project.id)
+        colleague = new_test_user(self.env, login='hisupport_task_cc', groups='base.group_user', name='Tina Teammate')
+        self.assertEqual(self.Support.prepare()['project_name'], 'Internal Requests')
+
+        result = self.Support.submit(self._payload(request_type='data', priority='3', cc_user_ids=[colleague.id]))
+        self.assertEqual(result['project_name'], 'Internal Requests')
+        ticket = self.env['helpdesk.ticket'].browse(result['id'])
+        task = self.env['project.task'].browse(result['task_id'])
+        self.assertEqual(task.project_id, project)
+        self.assertEqual(task.name, ticket.name)
+        self.assertFalse(task.user_ids, "the task is left unassigned, not given to the reporter")
+        self.assertEqual(task.priority, self.env['helpdesk.internal.support']._task_priority('3'))
+        self.assertNotEqual(task.priority, '0', "an urgent request stays high priority on the task")
+        self.assertEqual(task.tag_ids.mapped('name'), ['Data Update'])
+        self.assertIn('You cannot do that', str(task.description))
+        self.assertIn(colleague.partner_id, task.message_partner_ids)
+        task_files = self.env['ir.attachment'].search([('res_model', '=', 'project.task'), ('res_id', '=', task.id)])
+        self.assertEqual(sorted(task_files.mapped('name')), ['image.png', 'support_context.json'])
+        # Separate records: neither one links to the other.
+        self.assertNotIn('/odoo/helpdesk.ticket/%s' % ticket.id, str(task.description))
+        self.assertFalse(ticket.message_ids.filtered(lambda m: '/odoo/project.task/%s' % task.id in str(m.body)))
+
+    def test_project_only_creates_task_only(self):
+        project = self.env['project.project'].create({'name': 'Internal Requests'})
+        params = self.env['ir.config_parameter'].sudo()
+        params.set_param('helpdesk_internal_support.team_id', False)
+        params.set_param('helpdesk_internal_support.project_id', project.id)
+        colleague = new_test_user(self.env, login='hisupport_task_only_cc', groups='base.group_user', name='Tom Teammate')
+        data = self.Support.prepare()
+        self.assertFalse(data['team_name'])
+        self.assertEqual(data['project_name'], 'Internal Requests')
+
+        tickets_before = self.env['helpdesk.ticket'].search_count([])
+        result = self.Support.submit(self._payload(cc_user_ids=[colleague.id]))
+        self.assertEqual(self.env['helpdesk.ticket'].search_count([]), tickets_before)
+        self.assertFalse(result['id'])
+        self.assertFalse(result['team_name'])
+        task = self.env['project.task'].browse(result['task_id'])
+        self.assertEqual(task.project_id, project)
+        self.assertIn(colleague.partner_id, task.message_partner_ids)
+        self.assertTrue(task.message_ids.filtered(lambda m: colleague.partner_id in m.partner_ids),
+                        "CC users are notified on the task when there is no ticket")
+
+    def test_archived_project_is_ignored(self):
+        project = self.env['project.project'].create({'name': 'Old Requests', 'active': False})
+        self.env['ir.config_parameter'].sudo().set_param('helpdesk_internal_support.project_id', project.id)
+        self.assertFalse(self.Support.submit(self._payload())['task_id'])

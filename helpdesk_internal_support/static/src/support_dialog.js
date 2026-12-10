@@ -91,6 +91,7 @@ export class InternalSupportDialog extends Component {
             files: [],
             loading: true,
             teamName: false,
+            projectName: false,
             record: {},
             submitting: false,
             capturing: false,
@@ -108,6 +109,7 @@ export class InternalSupportDialog extends Component {
                     hisupport_call: true,
                 });
                 this.state.teamName = result.team_name;
+                this.state.projectName = result.project_name;
                 this.state.record = result.record || {};
             } catch (error) {
                 this.state.error = error.data?.message || error.message;
@@ -341,11 +343,24 @@ export class InternalSupportDialog extends Component {
                 hisupport_call: true,
             });
             clearReportedErrors();
-            this.notification.add(
-                _t("Ticket #%(ref)s was sent to %(team)s. They will get back to you.", {
+            let message;
+            if (result.team_name && result.project_name) {
+                message = _t("Ticket #%(ref)s was sent to %(team)s and a task was added to %(project)s. They will get back to you.", {
                     ref: result.ref,
                     team: result.team_name,
-                }),
+                    project: result.project_name,
+                });
+            } else if (result.project_name) {
+                message = _t("A task was added to %(project)s. They will get back to you.", {
+                    project: result.project_name,
+                });
+            } else {
+                message = _t("Ticket #%(ref)s was sent to %(team)s. They will get back to you.", {
+                    ref: result.ref,
+                    team: result.team_name,
+                });
+            }
+            this.notification.add(message,
                 { type: "success", title: _t("Support request sent") }
             );
             this.props.close();

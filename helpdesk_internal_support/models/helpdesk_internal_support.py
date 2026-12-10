@@ -13,6 +13,7 @@ from odoo.tools.mimetypes import guess_mimetype
 _logger = logging.getLogger(__name__)
 
 TEAM_PARAM = 'helpdesk_internal_support.team_id'
+PROJECT_PARAM = 'helpdesk_internal_support.project_id'
 PRIORITIES = ('0', '1', '2', '3')
 MAX_ATTACHMENTS = 10
 MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
@@ -60,6 +61,18 @@ class HelpdeskInternalSupport(models.AbstractModel):
             team_id = 0
         # sudo: reporters have no Helpdesk rights by design, the team is only read to route tickets.
         return self.env['helpdesk.team'].sudo().browse(team_id).exists()
+
+    @api.model
+    def _get_support_project(self):
+        """Project that also gets a task for every request (optional)."""
+        project_id = self.env['ir.config_parameter'].sudo().get_param(PROJECT_PARAM)
+        try:
+            project_id = int(project_id or 0)
+        except ValueError:
+            project_id = 0
+        # sudo: reporters may have no Project rights, the project is only read to route the task.
+        project = self.env['project.project'].sudo().browse(project_id).exists()
+        return project if project.active else project.browse()
 
     @api.model
     def _check_reporter(self):
@@ -131,8 +144,10 @@ class HelpdeskInternalSupport(models.AbstractModel):
         """Data shown in the pop-up before the user sends the request."""
         self._check_reporter()
         team = self._get_support_team()
+        project = self._get_support_project()
         return {
             'team_name': team.name if team else False,
+            'project_name': project.name if project else False,
             'record': self._record_summary(model, res_id),
         }
 
@@ -309,10 +324,10 @@ class HelpdeskInternalSupport(models.AbstractModel):
     # Request type tag and CC
     # ------------------------------------------------------------------
     @api.model
-    def _get_request_tag(self, request_type):
+    def _get_request_tag(self, request_type, tag_model='helpdesk.tag'):
         name = REQUEST_TYPES[request_type]
-        # sudo: reporters cannot read or create Helpdesk tags.
-        Tag = self.env['helpdesk.tag'].sudo()
+        # sudo: reporters cannot read or create Helpdesk (or Project) tags.
+        Tag = self.env[tag_model].sudo()
         tag = Tag.search([('name', '=ilike', name)], limit=1)
         return tag or Tag.create({'name': name})
 
@@ -341,9 +356,10 @@ class HelpdeskInternalSupport(models.AbstractModel):
         if not isinstance(payload, dict):
             raise UserError(_("Invalid support request."))
         team = self._get_support_team()
-        if not team:
-            raise UserError(_("No support team is set up yet. Ask your administrator to choose one in "
-                              "Settings > General Settings > Internal Support."))
+        project = self._get_support_project()
+        if not team and not project:
+            raise UserError(_("Internal support is not set up yet. Ask your administrator to choose a Helpdesk team "
+                              "or a project in Settings > General Settings > Internal Support."))
         subject = _clip(payload.get('subject'), MAX_SUBJECT)
         if not subject:
             raise UserError(_("Please enter a subject."))
@@ -364,64 +380,114 @@ class HelpdeskInternalSupport(models.AbstractModel):
         files = self._decode_attachments(payload.get('attachments'))
 
         summary = self._record_summary(ctx.get('model'), ctx.get('res_id')) if ctx else {}
-        base_url = team.get_base_url()
+        base_url = (team or project).get_base_url()
         description = self._build_description(text, ctx, summary, base_url, request_type, cc_users)
 
-        user = self.env.user
+        result = {'id': False, 'ref': False, 'team_name': False, 'task_id': False, 'project_name': False}
+        # Ticket and task are independent: each is created only when its destination is set in Settings.
+        if team:
+            ticket = self._create_ticket(team, subject, description, priority, request_type, cc_users)
+            self._notify_cc(ticket, cc_users, request_type, subject, text)
+            self._attach_files(ticket, files, context_json)
+            ref = ticket.ticket_ref if 'ticket_ref' in ticket._fields and ticket.ticket_ref else ticket.id
+            result.update(id=ticket.id, ref=str(ref), team_name=team.name)
+        if project:
+            task = self._create_task(project, subject, description, priority, request_type)
+            if team:
+                # Already notified once on the ticket: only follow the task.
+                task.message_subscribe(partner_ids=cc_users.partner_id.ids)
+            else:
+                self._notify_cc(task, cc_users, request_type, subject, text)
+            self._attach_files(task, files, context_json)
+            result.update(task_id=task.id, project_name=project.name)
+        _logger.info("Internal support request (%s) by user %s: ticket %s, task %s",
+                     request_type, self.env.user.id, result['id'], result['task_id'])
+        return result
+
+    @api.model
+    def _create_ticket(self, team, subject, description, priority, request_type, cc_users):
+        tag = self._get_request_tag(request_type)
         # sudo: reporters have no Helpdesk rights by design, the ticket only goes to the team set in Settings.
         Ticket = self.env['helpdesk.ticket'].sudo().with_company(team.company_id or self.env.company)
         vals = {
             'name': subject,
             'team_id': team.id,
             'description': description,
-            'partner_id': user.partner_id.id,
+            'partner_id': self.env.user.partner_id.id,
             'priority': priority,
             'email_cc': ', '.join(p.email_formatted for p in cc_users.partner_id if p.email),
+            'tag_ids': [(4, tag.id)] if tag else False,
         }
-        tag = self._get_request_tag(request_type)
-        if tag and 'tag_ids' in Ticket._fields:
-            vals['tag_ids'] = [(4, tag.id)]
-        ticket = Ticket.create({key: value for key, value in vals.items() if key in Ticket._fields})
-        if cc_users:
-            # Followers get the team's replies; the note below tells them they were copied.
-            ticket.message_subscribe(partner_ids=cc_users.partner_id.ids)
-            note = Markup('<p>%s</p>') % _(
-                "%(user)s copied you on this %(type)s request: %(subject)s",
-                user=user.name, type=self._request_type_label(request_type).lower(), subject=subject)
-            if text:
-                note += Markup('<blockquote>%s</blockquote>') % Markup('<br/>').join(
-                    escape(line) for line in text[:3000].splitlines())
-            ticket.message_post(
-                body=note,
-                partner_ids=cc_users.partner_id.ids,
-                message_type='comment',
-                subtype_xmlid='mail.mt_note',
-            )
+        return Ticket.create({key: value for key, value in vals.items() if key in Ticket._fields and value is not False})
 
+    @api.model
+    def _notify_cc(self, record, cc_users, request_type, subject, text):
+        if not cc_users:
+            return
+        # Followers get the team's replies; the note below tells them they were copied.
+        record.message_subscribe(partner_ids=cc_users.partner_id.ids)
+        note = Markup('<p>%s</p>') % _(
+            "%(user)s copied you on this %(type)s request: %(subject)s",
+            user=self.env.user.name, type=self._request_type_label(request_type).lower(), subject=subject)
+        if text:
+            note += Markup('<blockquote>%s</blockquote>') % Markup('<br/>').join(
+                escape(line) for line in text[:3000].splitlines())
+        record.message_post(
+            body=note,
+            partner_ids=cc_users.partner_id.ids,
+            message_type='comment',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    @api.model
+    def _attach_files(self, record, files, context_json):
         attachment_vals = [{
             'name': f['name'],
             'raw': f['raw'],
             'mimetype': f['mimetype'],
-            'res_model': 'helpdesk.ticket',
-            'res_id': ticket.id,
+            'res_model': record._name,
+            'res_id': record.id,
         } for f in files]
         if context_json:
             attachment_vals.append({
                 'name': 'support_context.json',
                 'raw': context_json.encode(),
                 'mimetype': 'application/json',
-                'res_model': 'helpdesk.ticket',
-                'res_id': ticket.id,
+                'res_model': record._name,
+                'res_id': record.id,
             })
-        if attachment_vals:
-            # sudo: same reason as the ticket, the reporter cannot write on helpdesk tickets.
-            attachments = self.env['ir.attachment'].sudo().create(attachment_vals)
-            ticket.message_post(
-                body=_("Files sent by %s with the support request.", user.name),
-                attachment_ids=attachments.ids,
-                message_type='comment',
-                subtype_xmlid='mail.mt_note',
-            )
-        _logger.info("Internal support ticket %s (%s) created by user %s", ticket.id, request_type, user.id)
-        ref = ticket.ticket_ref if 'ticket_ref' in ticket._fields and ticket.ticket_ref else ticket.id
-        return {'id': ticket.id, 'ref': str(ref), 'team_name': team.name}
+        if not attachment_vals:
+            return
+        # sudo: same reason as the record itself, the reporter cannot write on it.
+        attachments = self.env['ir.attachment'].sudo().create(attachment_vals)
+        record.message_post(
+            body=_("Files sent by %s with the support request.", self.env.user.name),
+            attachment_ids=attachments.ids,
+            message_type='comment',
+            subtype_xmlid='mail.mt_note',
+        )
+
+    @api.model
+    def _task_priority(self, priority):
+        """Ticket priority 0-3 mapped onto whatever the task priority offers (Low/High in standard)."""
+        field = self.env['project.task']._fields['priority']
+        keys = [key for key, _label in field._description_selection(self.env)]
+        if priority in keys:
+            return priority
+        return keys[-1] if priority in ('2', '3') else keys[0]
+
+    @api.model
+    def _create_task(self, project, subject, description, priority, request_type):
+        # sudo: reporters may have no Project rights, the task only goes to the project set in Settings.
+        Task = self.env['project.task'].sudo().with_company(project.company_id or self.env.company)
+        tag = self._get_request_tag(request_type, 'project.tags')
+        vals = {
+            'name': subject,
+            'project_id': project.id,
+            'description': description,
+            'priority': self._task_priority(priority),
+            # Unassigned: the project team picks it up (the default would assign the reporter).
+            'user_ids': [(6, 0, [])],
+            'tag_ids': [(4, tag.id)] if tag else False,
+        }
+        return Task.create({key: value for key, value in vals.items() if key in Task._fields and value is not False})
